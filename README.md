@@ -230,9 +230,12 @@ The binary lives inside the app bundle and is not on your PATH; use
 - **It lives on the server**, in `~/.config/tacet/vocabulary.txt`, one entry per
   line: a term, or `wrong -> Right`. Every Mac dictating to that server shares it, and an edit (by
   `tacet vocab` or by hand) takes effect on the next dictation.
-- **From Claude Code:** `install-client.sh` installs a `tacet-vocab` skill, so
-  you can say *"add Tacet and ClickHouse to my vocab"* in a session, or *"it
-  wrote replacing merge tree, I meant ReplacingMergeTree"*.
+- **From Claude Code:** `./install-client.sh --claude-skill` also installs a
+  `tacet-vocab` skill into `~/.claude/skills` (or `$CLAUDE_CONFIG_DIR`), so you
+  can say *"add Tacet and ClickHouse to my vocab"* in a session, or *"it wrote
+  replacing merge tree, I meant ReplacingMergeTree"*. Without the flag the
+  installer leaves Claude Code's config alone; re-run with it to add or refresh
+  the skill.
 - **Terms stay word-like:** letters, digits, spaces and `- _ . + # / @ :`, at
   most three words. Anything else is refused, and a hand-edited line that
   breaks the rules is ignored and reported by `tacet vocab list`.
@@ -257,7 +260,8 @@ time the hotkey stops working, instead of re-running the whole install:
 - Accessibility is granted
 - the server's `/health` is reachable
 
-Each `FAIL` line names its exact fix.
+Each `FAIL` line names its exact fix. An `INFO` line, such as whether the
+optional Claude Code skill is installed, is never a failure.
 
 **Every permission check reads what the agent itself reported**, from
 `~/.config/tacet/status.json` — which the agent rewrites every 30 s, so a stale

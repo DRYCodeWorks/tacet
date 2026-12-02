@@ -11,6 +11,7 @@
 #   ./install-client.sh                install or update
 #   ./install-client.sh <ssh-host>     skip the "server SSH host" prompt
 #   ./install-client.sh --doctor       read-only diagnosis, changes nothing
+#   ./install-client.sh --claude-skill also install the tacet-vocab Claude Code skill
 #   ./install-client.sh --uninstall    remove the agent and its LaunchAgent
 #
 # Safe to re-run: every step checks current state first, and the key is always
@@ -86,12 +87,19 @@ DEFAULT_SERVER="http://127.0.0.1:8911/dictate"
 # locally. Deliberately separate from the server URL — see fetch_key_over_ssh.
 SERVER_HOST="${TACET_SERVER_HOST:-}"
 
+# Whether to copy the tacet-vocab skill into Claude Code's config. Off unless
+# --claude-skill is passed: that directory belongs to another tool, so writing
+# into it is the user's call, not the installer's.
+CLAUDE_SKILL=0
+
 log()  { printf '\033[1;34m==>\033[0m %s\n' "$*"; }
 warn() { printf '\033[1;33m!!\033[0m %s\n' "$*" >&2; }
 err()  { printf '\033[1;31mERROR:\033[0m %s\n' "$*" >&2; }
 
 doctor_failures=0
 doctor_pass() { printf '  \033[1;32mPASS\033[0m  %s\n' "$1"; }
+# Neither a pass nor a failure: something worth knowing that is fine either way.
+doctor_info() { printf '  \033[1;34mINFO\033[0m  %s\n' "$1"; }
 doctor_fail() {
   printf '  \033[1;31mFAIL\033[0m  %s\n' "$1"
   printf '        \033[1;33mfix:\033[0m %s\n' "$2"
@@ -429,10 +437,16 @@ reload_agent() {
 # ==============================================================================
 
 # The tacet-vocab skill (#30) is how a Claude Code session adds words to the
-# vocabulary: it runs `tacet vocab`. Copied, not linked, because the clone is
-# not load-bearing. Skipped without Claude Code; re-running refreshes it.
+# vocabulary: it runs `tacet vocab`. Installed only with --claude-skill, because
+# Claude Code's config directory is not ours to write to unasked. Copied, not
+# linked, because the clone is not load-bearing. Skipped without Claude Code;
+# re-running with the flag refreshes it.
+claude_config_dir() { printf '%s' "${CLAUDE_CONFIG_DIR:-$HOME/.claude}"; }
+
 install_claude_skill() {
-  local claude_dir="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
+  [[ "$CLAUDE_SKILL" -eq 1 ]] || return 0
+  local claude_dir
+  claude_dir="$(claude_config_dir)"
   if [[ ! -d "$claude_dir" ]]; then
     log "Claude Code not found at ${claude_dir}; skipping the tacet-vocab skill."
     return 0
@@ -440,6 +454,18 @@ install_claude_skill() {
   mkdir -p "$claude_dir/skills/tacet-vocab"
   cp "$REPO_DIR/skills/tacet-vocab/SKILL.md" "$claude_dir/skills/tacet-vocab/SKILL.md"
   log "Installed the tacet-vocab Claude Code skill: ask Claude to \"add Tacet to my vocab\"."
+}
+
+# Informational only: the skill is optional, so neither answer is a failure.
+check_claude_skill() {
+  local skill
+  skill="$(claude_config_dir)/skills/tacet-vocab/SKILL.md"
+  if [[ -f "$skill" ]]; then
+    doctor_info "the tacet-vocab Claude Code skill is installed (${skill})"
+  else
+    doctor_info "the tacet-vocab Claude Code skill is not installed (optional: ./install-client.sh --claude-skill)"
+  fi
+  return 0
 }
 
 # ==============================================================================
@@ -646,6 +672,7 @@ run_doctor() {
   check_mic || true
   check_accessibility || true
   check_health || true
+  check_claude_skill
   printf '\n'
   if [[ "$doctor_failures" -gt 0 ]]; then
     err "$doctor_failures check(s) failed"
@@ -697,8 +724,10 @@ for arg in "$@"; do
     --doctor)           MODE="doctor" ;;
     --uninstall)        MODE="uninstall" ;;
     --keep-hammerspoon) KEEP_HAMMERSPOON=1 ;;
+    --claude-skill)     CLAUDE_SKILL=1 ;;
     -h|--help)
-      sed -n '2,37p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+      # The whole leading comment block, however long it grows.
+      awk 'NR == 1 { next } !/^#/ { exit } { sub(/^# ?/, ""); print }' "${BASH_SOURCE[0]}"
       exit 0
       ;;
     -*)

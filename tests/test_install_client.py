@@ -532,22 +532,67 @@ class TestAppTransportSecurity:
 
 
 class TestClaudeSkill:
-    def test_installs_into_the_claude_config_dir(self, tmp_path):
+    """The skill is opt-in (DRY-2066): Claude Code's config is not ours to write unasked."""
+
+    def test_a_default_install_writes_nothing_into_the_claude_config_dir(self, tmp_path):
         claude = tmp_path / "claude"
         claude.mkdir()
         status, out = run_sourced("install_claude_skill",
                                   {"CLAUDE_CONFIG_DIR": str(claude)})
         assert status == 0, out
+        assert list(claude.iterdir()) == []
+
+    def test_the_flag_installs_into_the_claude_config_dir(self, tmp_path):
+        claude = tmp_path / "claude"
+        claude.mkdir()
+        status, out = run_sourced("CLAUDE_SKILL=1; install_claude_skill",
+                                  {"CLAUDE_CONFIG_DIR": str(claude)})
+        assert status == 0, out
         installed = claude / "skills" / "tacet-vocab" / "SKILL.md"
         assert installed.read_text() == (REPO / "skills/tacet-vocab/SKILL.md").read_text()
 
-    def test_skips_quietly_without_claude_code(self, tmp_path):
+    def test_the_flag_skips_quietly_without_claude_code(self, tmp_path):
         missing = tmp_path / "no-claude"
-        status, out = run_sourced("install_claude_skill",
+        status, out = run_sourced("CLAUDE_SKILL=1; install_claude_skill",
                                   {"CLAUDE_CONFIG_DIR": str(missing)})
         assert status == 0, out
         assert "skipping" in out
         assert not missing.exists()
+
+    def test_the_flag_is_a_known_option(self):
+        # Options are parsed in order and an unknown one exits 2 before any
+        # install step, so reaching the second argument proves the first parsed.
+        proc = subprocess.run(["bash", str(SCRIPT), "--claude-skill", "--no-such-flag"],
+                              capture_output=True, text=True)
+        assert proc.returncode == 2
+        assert "unknown option: --no-such-flag" in proc.stderr
+
+    def test_help_documents_the_flag(self):
+        proc = subprocess.run(["bash", str(SCRIPT), "--help"], capture_output=True, text=True)
+        assert proc.returncode == 0
+        assert "--claude-skill" in proc.stdout
+        assert proc.stdout.rstrip().endswith("it for you."), "the help is not cut short"
+
+    def test_doctor_reports_a_missing_skill_without_failing(self, tmp_path):
+        status, out = run_sourced("check_claude_skill; echo failures=$doctor_failures",
+                                  {"CLAUDE_CONFIG_DIR": str(tmp_path)})
+        assert status == 0, out
+        assert "INFO" in out and "not installed" in out and "--claude-skill" in out
+        assert "failures=0" in out
+
+    def test_doctor_reports_an_installed_skill_without_failing(self, tmp_path):
+        skill = tmp_path / "skills" / "tacet-vocab" / "SKILL.md"
+        skill.parent.mkdir(parents=True)
+        skill.write_text("x")
+        status, out = run_sourced("check_claude_skill; echo failures=$doctor_failures",
+                                  {"CLAUDE_CONFIG_DIR": str(tmp_path)})
+        assert status == 0, out
+        assert "INFO" in out and "is installed" in out
+        assert "failures=0" in out
+
+    def test_the_doctor_runs_the_skill_check(self):
+        doctor = SCRIPT.read_text().split("run_doctor() {", 1)[1].split("\n}", 1)[0]
+        assert "check_claude_skill" in doctor
 
     def test_the_skill_never_names_a_maintainer_path(self):
         # The repo is public and the skill is copied onto other people's Macs.
