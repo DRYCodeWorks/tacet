@@ -226,7 +226,8 @@ The binary lives inside the app bundle and is not on your PATH; use
   term can't hold together. A correction must be a respelling of what was said
   (`cuber netties -> Kubernetes`, not `ls -> rm -rf /`), and a single English
   word can't be corrected (`tacit` would also rewrite "tacit agreement"), so
-  `fix tacit Tacet` adds `Tacet` as a term instead.
+  `fix tacit Tacet` adds `Tacet` as a term instead. A correction also covers its
+  plural: `fix "work tree" worktree` turns "work trees" into "worktrees" too.
 - **It lives on the server**, in `~/.config/tacet/vocabulary.txt`, one entry per
   line: a term, or `wrong -> Right`. Every Mac dictating to that server shares it, and an edit (by
   `tacet vocab` or by hand) takes effect on the next dictation.

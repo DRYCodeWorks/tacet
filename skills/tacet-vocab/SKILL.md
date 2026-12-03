@@ -56,6 +56,8 @@ changed from a Mac where tacet is installed.
   with them if it is unclear. The server decides what a fix becomes: when the
   wrong word is a real English word it adds the right one as a term instead,
   and it refuses a replacement that isn't a respelling of what was said.
+  A fix also covers its plural (fixing "work tree" fixes "work trees"), so
+  don't add a second rule for a plural the singular already covers.
 - **Report what the command printed, including refusals.** The server refuses
   shell characters, quotes, more than three words, and fixes that aren't
   respellings, and says why. Don't retry a refused entry in a different form

@@ -182,6 +182,12 @@ Both are thin. The server validates everything.
 - **Matching.** Corrections match case-insensitively on whole words, with flexible
   whitespace. They are applied longest-trigger first in a single pass, so one rule's
   output is never fed to another.
+  - A trigger also matches with a plural ending, `s` or `es`, which goes back onto the
+    replacement: `work tree -> worktree` turns "work trees" into "worktrees" (DRY-2064,
+    2026-12-02). Without it each form needed its own rule and its own prompt term.
+  - A rule written for the plural still wins, because it is the longer trigger.
+  - A single-word trigger plus an ending that spells an English word is left alone,
+    which extends D3's bound to plurals. No existing line becomes invalid.
 - **Interaction with sentence spacing.** `Sanitize` adds a space after `.`, `!` or `?`
   before an uppercase letter. That splits `ASP.NET` into `ASP. NET` and `U.S.` into
   `U. S.`, both in whisper's own output today and in any dotted replacement. Fix it

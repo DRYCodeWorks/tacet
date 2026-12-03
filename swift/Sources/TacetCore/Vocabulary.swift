@@ -225,7 +225,15 @@ public struct Vocabulary: Equatable {
     /// case-insensitive, any whitespace between a trigger's words. Longest
     /// triggers win, and the text is scanned once, so one rule's output is
     /// never fed to another.
-    public func correct(_ text: String) -> String {
+    ///
+    /// A trigger also matches its plural (DRY-2064): `work tree -> worktree`
+    /// turns "work trees" into "worktrees", so one rule covers both forms and
+    /// spends one term of prompt budget. The ending whisper wrote, `s` or
+    /// `es`, goes back onto the replacement. A rule written for the plural
+    /// itself still wins, because it is the longer trigger. A single-word
+    /// trigger whose plural is an English word is left alone there, for the
+    /// same reason a single English word can't be a trigger (D3).
+    public func correct(_ text: String, words: WordList = .system) -> String {
         let rules = corrections.sorted { $0.from.count > $1.from.count }
         guard !rules.isEmpty, let regex = Self.triggerPattern(rules.map(\.from)) else { return text }
         let replacement = Dictionary(rules.map { ($0.from.lowercased(), $0.to) },
@@ -233,22 +241,34 @@ public struct Vocabulary: Equatable {
         var out = ""
         var last = text.startIndex
         for match in regex.matches(in: text, range: NSRange(text.startIndex..., in: text)) {
-            guard let range = Range(match.range, in: text) else { continue }
-            let found = String(text[range])
+            guard let range = Range(match.range, in: text),
+                  let triggerRange = Range(match.range(at: 1), in: text) else { continue }
+            let trigger = Self.normalizeSpaces(String(text[triggerRange])).lowercased()
+            let ending = Range(match.range(at: 2), in: text).map { text[$0].lowercased() } ?? ""
             out += text[last..<range.lowerBound]
-            out += replacement[Self.normalizeSpaces(found).lowercased()] ?? found
+            if let to = replacement[trigger], ending.isEmpty || !Self.spellsAWord(trigger + ending, words) {
+                out += to + ending
+            } else {
+                out += text[range]
+            }
             last = range.upperBound
         }
         return out + text[last...]
     }
 
+    /// Whether a single-word trigger plus a plural ending is an English word.
+    private static func spellsAWord(_ candidate: String, _ words: WordList) -> Bool {
+        !candidate.contains(" ") && words.contains(candidate)
+    }
+
+    /// Group 1 is the trigger, group 2 the optional plural ending.
     private static func triggerPattern(_ triggers: [String]) -> NSRegularExpression? {
         let alternatives = triggers.map { trigger in
             trigger.split(separator: " ")
                 .map { NSRegularExpression.escapedPattern(for: String($0)) }
                 .joined(separator: "\\s+")
         }
-        let pattern = "(?<![\\p{L}\\p{N}])(?:" + alternatives.joined(separator: "|") + ")(?![\\p{L}\\p{N}])"
+        let pattern = "(?<![\\p{L}\\p{N}])(" + alternatives.joined(separator: "|") + ")(es|s)?(?![\\p{L}\\p{N}])"
         return try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive])
     }
 

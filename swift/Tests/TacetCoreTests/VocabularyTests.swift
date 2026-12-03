@@ -135,6 +135,38 @@ final class VocabularyTests: XCTestCase {
             "Use ReplacingMergeTree, not MergeTree. Postgres; mergetrees stay.")
     }
 
+    // DRY-2064: one rule covers the singular and the plural.
+    func testACorrectionAlsoCoversItsPlural() {
+        let v = Vocabulary.parse("work tree -> worktree\nmac box -> MacBox\nkubectel -> kubectl\n",
+                                 words: Self.english)
+        XCTAssertTrue(v.ignored.isEmpty, "\(v.ignored)")
+        XCTAssertEqual(
+            v.correct("Clean up the old work trees, then that Work  Tree; two mac boxes, kubectels.",
+                      words: Self.english),
+            "Clean up the old worktrees, then that worktree; two MacBoxes, kubectls.")
+        XCTAssertEqual(v.corrections.count, 3, "one entry per rule, not one per form")
+        XCTAssertEqual(v.promptTerms, ["worktree", "MacBox", "kubectl"], "the plural costs no prompt term")
+    }
+
+    func testPluralMatchingNeverReachesIntoOtherWords() {
+        let v = Vocabulary.parse("work tree -> worktree\n", words: Self.english)
+        let untouched = "network trees, work treehouse, work treesy, the work trees2"
+        XCTAssertEqual(v.correct(untouched, words: Self.english), untouched)
+    }
+
+    func testAPluralRuleOfItsOwnBeatsTheSingularPlusAnEnding() {
+        let v = Vocabulary.parse("work tree -> worktree\nwork trees -> WorkTrees\n", words: Self.english)
+        XCTAssertEqual(v.correct("work trees and a work tree", words: Self.english),
+                       "WorkTrees and a worktree")
+    }
+
+    func testASingleWordTriggerWhosePluralIsAWordLeavesThePluralAlone() {
+        let words = WordList { $0.lowercased() == "bias" }
+        let v = Vocabulary.parse("bia -> Bya\n", words: words)
+        XCTAssertTrue(v.ignored.isEmpty, "\(v.ignored)")
+        XCTAssertEqual(v.correct("one bia, no bias", words: words), "one Bya, no bias")
+    }
+
     func testHandEditedCorrectionsAreValidatedOnLoad() {
         let v = Vocabulary.parse("a lambic -> Alembic\nls -> rm -rf /\ntacit -> Tacet\n", words: Self.english)
         XCTAssertEqual(v.corrections.map(\.to), ["Alembic"])

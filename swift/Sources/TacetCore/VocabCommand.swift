@@ -20,7 +20,8 @@ public enum VocabCommand {
     `fix` rewrites what whisper wrote into what you meant, for words a term
     alone doesn't fix: tacet vocab fix "cuber netties" Kubernetes. RIGHT must be
     a respelling of WRONG, and a single English word can't be WRONG; in that
-    case RIGHT is added as a term instead.
+    case RIGHT is added as a term instead. A fix also covers its plural: fixing
+    "work tree" fixes "work trees" too.
 
     The list lives on the transcription server and changes take effect on the
     next dictation.

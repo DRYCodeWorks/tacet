@@ -332,7 +332,7 @@ public final class TacetServer {
 
         // Corrections run BEFORE Sanitize, so control-character and newline
         // stripping is always the last thing to touch what gets pasted (#30).
-        let sanitised = Sanitize.sanitize(vocab.correct(text))
+        let sanitised = Sanitize.sanitize(vocab.correct(text, words: vocabulary.words))
         if !hasAlphanumeric(sanitised) {
             logger.info("transcript has no alphanumerics; returning empty transcript")
             return jsonText("")
