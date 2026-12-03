@@ -458,9 +458,17 @@ class TestCheckVocabularyBudget:
     def test_a_nearly_full_prompt_warns_and_says_how_to_make_room(self, tmp_path):
         status, out = run_budget_check(tmp_path, budget_json(115, 150))
         assert status == 0, out
-        assert "WARN" in out and "nearly full" in out and "76%" in out
+        assert "WARN" in out and "nearly full" in out and "77%" in out, "115/150 rounds to 77%"
         assert "tacet vocab remove" in out and "max_prompt_tokens" in out
         assert "failures=0" in out
+
+    @needs_plutil
+    def test_just_under_three_quarters_is_not_nearly_full(self, tmp_path):
+        # 112/150 is 74.7%: it rounds to 75 for display but is under the cap's
+        # 75%, which is where the server's log line starts warning too.
+        status, out = run_budget_check(tmp_path, budget_json(112, 150))
+        assert status == 0, out
+        assert "INFO" in out and "(75%)" in out and "WARN" not in out
 
     @needs_plutil
     def test_terms_that_dont_fit_are_named(self, tmp_path):

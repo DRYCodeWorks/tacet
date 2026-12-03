@@ -281,11 +281,14 @@ check_vocabulary_budget() {
       n_missing=$((n_missing + 1))
     fi
   done
-  share=$((used * 100 / cap))
+  # Rounded for display, as the server's log line rounds; the threshold below
+  # compares exactly, as Vocabulary.nearlyFullShare does, so the two never
+  # disagree about "nearly full".
+  share=$(((used * 200 + cap) / (2 * cap)))
   local room="remove words whisper already spells right ('tacet vocab remove WORD'), or raise [vocabulary] max_prompt_tokens in ${CONFIG_FILE} (whisper reads about 223)"
   if ((n_missing > 0)); then
     doctor_warn "${n_missing} vocabulary term(s) don't fit in the prompt (~${used} of ${cap} tokens): ${missing}" "$room"
-  elif ((share >= 75)); then
+  elif ((used * 100 >= cap * 75)); then
     doctor_warn "the vocabulary prompt is nearly full (~${used} of ${cap} tokens, ${share}%): new terms will push older ones out" "$room"
   else
     doctor_info "the vocabulary prompt uses ~${used} of ${cap} tokens (${share}%)"
