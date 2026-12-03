@@ -439,15 +439,22 @@ def budget_json(used: int, cap: int, *dropped: str) -> str:
     return "printf '%s' '" + json.dumps(body) + "'"
 
 
+# The budget check reads JSON with plutil, which only macOS ships. So does the
+# installer, but CI also runs this suite on Linux.
+needs_plutil = pytest.mark.skipif(sys.platform != "darwin", reason="reads JSON with plutil")
+
+
 class TestCheckVocabularyBudget:
     """DRY-2065: say when the prompt is nearly full, and never fail the doctor for it."""
 
+    @needs_plutil
     def test_a_roomy_prompt_is_reported_without_a_warning(self, tmp_path):
         status, out = run_budget_check(tmp_path, budget_json(50, 150))
         assert status == 0, out
         assert "INFO" in out and "~50 of 150 tokens (33%)" in out
         assert "WARN" not in out and "failures=0" in out
 
+    @needs_plutil
     def test_a_nearly_full_prompt_warns_and_says_how_to_make_room(self, tmp_path):
         status, out = run_budget_check(tmp_path, budget_json(115, 150))
         assert status == 0, out
@@ -455,6 +462,7 @@ class TestCheckVocabularyBudget:
         assert "tacet vocab remove" in out and "max_prompt_tokens" in out
         assert "failures=0" in out
 
+    @needs_plutil
     def test_terms_that_dont_fit_are_named(self, tmp_path):
         status, out = run_budget_check(tmp_path, budget_json(148, 150, "Oldest", "Older One"))
         assert status == 0, out
@@ -466,6 +474,7 @@ class TestCheckVocabularyBudget:
         assert status == 0, out
         assert "INFO" in out and "not checked" in out and "failures=0" in out
 
+    @needs_plutil
     def test_the_key_never_reaches_curls_command_line(self, tmp_path):
         key_dir = tmp_path / ".config" / "tacet"
         key_dir.mkdir(parents=True)
