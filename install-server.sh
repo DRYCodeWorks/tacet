@@ -133,6 +133,21 @@ tacet_url() {
 # Checks
 # ==============================================================================
 
+# DRY-2067: which build is installed, on one line. Read from the bundle's
+# Info.plist rather than by running `tacet --version`: bundles before 0.1.5
+# have no --version and treat it as an unknown role. Never a failure.
+check_installed_version() {
+  local plist="$APP_DST/Contents/Info.plist" version
+  if version="$(/usr/libexec/PlistBuddy -c 'Print :TacetVersion' "$plist" 2>/dev/null)"; then
+    doctor_info "installed version: ${version}"
+  elif version="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$plist" 2>/dev/null)"; then
+    doctor_info "installed version: ${version} (no source version recorded: a release, or a build from before 0.1.5)"
+  else
+    doctor_info "installed version: unknown (no bundle at ${APP_DST})"
+  fi
+  return 0
+}
+
 # The plist names an absolute path inside the bundle. If it is missing or its
 # signature is broken, launchd's only account is a restart loop and a spawn
 # error in /tmp/tacet.err — so check it here, where the message can say what to do.
@@ -348,6 +363,7 @@ verify_model() {
 run_doctor() {
   log "tacet --doctor: read-only checks, nothing is modified."
   DOCTOR_FAILURES=0
+  check_installed_version
   check_server_installed || true
   check_model      || true
   check_key        || true

@@ -472,6 +472,21 @@ check_claude_skill() {
 # Doctor
 # ==============================================================================
 
+# DRY-2067: which build is installed, on one line. Read from the bundle's
+# Info.plist rather than by running `tacet --version`: bundles before 0.1.5
+# have no --version and treat it as an unknown role. Never a failure.
+check_installed_version() {
+  local plist="$APP_DST/Contents/Info.plist" version
+  if version="$(/usr/libexec/PlistBuddy -c 'Print :TacetVersion' "$plist" 2>/dev/null)"; then
+    doctor_info "installed version: ${version}"
+  elif version="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$plist" 2>/dev/null)"; then
+    doctor_info "installed version: ${version} (no source version recorded: a release, or a build from before 0.1.5)"
+  else
+    doctor_info "installed version: unknown (no bundle at ${APP_DST})"
+  fi
+  return 0
+}
+
 check_app_installed() {
   if [[ ! -d "$APP_DST" ]]; then
     doctor_fail "Tacet.app is installed" "run ./install-client.sh"
@@ -662,6 +677,7 @@ check_health() {
 
 run_doctor() {
   printf '\ntacet client diagnostics\n\n'
+  check_installed_version
   check_app_installed || true
   check_signature || true
   check_config || true

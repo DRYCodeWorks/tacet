@@ -90,6 +90,11 @@ cp "${PKG_DIR}/Info.plist" "${APP}/Contents/Info.plist"
 cp "${PKG_DIR}/entitlements.plist" "${APP}/Contents/Resources/"
 chmod +x "${APP}/Contents/MacOS/tacet"
 
+# Before signing: the plist is part of what the signature covers.
+TACET_VERSION="$(bash "${PKG_DIR}/source-version.sh")"
+/usr/libexec/PlistBuddy -c "Add :TacetVersion string ${TACET_VERSION}" "${APP}/Contents/Info.plist"
+echo "==> Version: ${TACET_VERSION}"
+
 echo "==> Signing"
 if [[ -n "${SIGN_IDENTITY}" ]]; then
     echo "   using identity: ${SIGN_IDENTITY}"

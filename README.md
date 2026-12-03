@@ -257,6 +257,10 @@ Design: [`docs/superpowers/specs/2026-11-06-vocabulary-design.md`](docs/superpow
 Read-only — changes nothing, exits non-zero if anything is wrong. Run it any
 time the hotkey stops working, instead of re-running the whole install:
 
+- which version is installed: a release reads like `0.1.5`, a build from source
+  like `0.1.4-6-g6bac170` (what `git describe` says, plus `-dirty` for
+  uncommitted changes). `tacet --version` prints the same, and so does
+  `./install-server.sh --doctor`. Include it in bug reports.
 - `Tacet.app` is installed, and its signature verifies
 - `~/.config/tacet/client.json` exists, is mode 600, has a non-empty key
 - the agent is loaded in launchd and actually running

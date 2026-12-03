@@ -15,12 +15,13 @@ let args = CommandLine.arguments
 
 func writeUsage(to handle: FileHandle) {
     handle.write(Data("""
-    usage: tacet [serve|agent|vocab]
+    usage: tacet [serve|agent|vocab|--version]
 
-      serve    run the transcription server (whisper backend, HTTP)
-      agent    run the menu-bar dictation agent (hotkey, record, paste)
-      vocab    list or edit the vocabulary (tacet vocab --help)
-      --help   this message
+      serve      run the transcription server (whisper backend, HTTP)
+      agent      run the menu-bar dictation agent (hotkey, record, paste)
+      vocab      list or edit the vocabulary (tacet vocab --help)
+      --version  print the version this build was made from
+      --help     this message
 
     With no arguments tacet runs the agent.
 
@@ -62,6 +63,11 @@ case "vocab":
 
 case "--help", "-h", "help":
     writeUsage(to: .standardOutput)
+    exit(0)
+
+// Read from the bundle's Info.plist, so it needs no AppKit and no session.
+case "--version", "version":
+    print("tacet \(BuildVersion.describe(Bundle.main.infoDictionary))")
     exit(0)
 
 default:

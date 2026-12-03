@@ -599,3 +599,44 @@ class TestClaudeSkill:
         text = (REPO / "skills/tacet-vocab/SKILL.md").read_text()
         assert "/Users/" not in text
         assert "Freelance" not in text
+
+
+# ---------------------------------------------------------------------------
+# The installed version (DRY-2067)
+# ---------------------------------------------------------------------------
+
+
+def write_bundle_plist(app_dir: Path, info: dict) -> None:
+    """A Tacet.app under `app_dir` holding only an Info.plist."""
+    import plistlib
+
+    contents = app_dir / "Tacet.app" / "Contents"
+    contents.mkdir(parents=True)
+    (contents / "Info.plist").write_bytes(plistlib.dumps(info))
+
+
+@macos_only
+class TestInstalledVersion:
+    def _doctor_line(self, app_dir: Path) -> str:
+        status, out = run_sourced("check_installed_version; echo failures=$doctor_failures",
+                                  {"TACET_APP_DIR": str(app_dir)})
+        assert status == 0, out
+        assert "failures=0" in out
+        return out
+
+    def test_the_source_version_is_reported(self, tmp_path):
+        write_bundle_plist(tmp_path, {"TacetVersion": "0.1.4-6-g6bac170",
+                                      "CFBundleShortVersionString": "0.1.4"})
+        assert "INFO  installed version: 0.1.4-6-g6bac170" in self._doctor_line(tmp_path)
+
+    def test_an_older_bundle_says_it_has_no_source_version(self, tmp_path):
+        write_bundle_plist(tmp_path, {"CFBundleShortVersionString": "0.1.4"})
+        out = self._doctor_line(tmp_path)
+        assert "installed version: 0.1.4 (no source version recorded" in out
+
+    def test_no_bundle_is_unknown_not_a_failure(self, tmp_path):
+        assert "installed version: unknown" in self._doctor_line(tmp_path)
+
+    def test_the_doctor_reports_it(self):
+        doctor = SCRIPT.read_text().split("run_doctor() {", 1)[1].split("\n}", 1)[0]
+        assert "check_installed_version" in doctor

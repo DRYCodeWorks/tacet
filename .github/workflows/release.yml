@@ -75,6 +75,20 @@ jobs:
           ci/sign-and-notarize.sh | tee /tmp/sign.log
           grep '^sha256=' /tmp/sign.log >> "$GITHUB_OUTPUT"
 
+      # A release asset must carry the plain tag version as TacetVersion, never
+      # a describe string, or `tacet --version` and both doctors would call
+      # the release a dev build (DRY-2067). Checked before anything is
+      # published, on the exact bundle that was notarized.
+      - name: Check the bundle's source version
+        run: |
+          got=$(/usr/libexec/PlistBuddy -c 'Print :TacetVersion' \
+            swift/Packaging/Tacet.app/Contents/Info.plist)
+          want="${{ steps.version.outputs.version }}"
+          if [[ "$got" != "$want" ]]; then
+            echo "::error::the bundle's TacetVersion is $got, expected $want"
+            exit 1
+          fi
+
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}

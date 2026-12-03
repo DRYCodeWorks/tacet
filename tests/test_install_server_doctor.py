@@ -12,8 +12,10 @@ real `launchctl list`.
 
 import hashlib
 import json
+import plistlib
 import re
 import subprocess
+import sys
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
@@ -487,3 +489,35 @@ class TestCheckVocabularyBudget:
     def test_the_doctor_runs_the_budget_check(self):
         doctor = SCRIPT.read_text().split("run_doctor() {", 1)[1].split("\n}", 1)[0]
         assert "check_vocabulary_budget" in doctor
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="reads the plist with PlistBuddy")
+class TestInstalledVersion:
+    """DRY-2067: --doctor says which build is installed, on one line."""
+
+    def _doctor_line(self, app_dir: Path) -> str:
+        program = f"""
+        source {SCRIPT}
+        check_installed_version
+        echo "failures=$DOCTOR_FAILURES"
+        """
+        r = subprocess.run(["bash", "-c", program], capture_output=True, text=True,
+                           env={"PATH": "/usr/bin:/bin", "HOME": str(app_dir),
+                                "TACET_APP_DIR": str(app_dir)})
+        out = _ANSI.sub("", r.stdout + r.stderr)
+        assert r.returncode == 0 and "failures=0" in out, out
+        return out
+
+    def test_the_source_version_is_reported(self, tmp_path):
+        contents = tmp_path / "Tacet.app" / "Contents"
+        contents.mkdir(parents=True)
+        (contents / "Info.plist").write_bytes(plistlib.dumps(
+            {"TacetVersion": "0.1.5", "CFBundleShortVersionString": "0.1.5"}))
+        assert "INFO  installed version: 0.1.5" in self._doctor_line(tmp_path)
+
+    def test_no_bundle_is_unknown_not_a_failure(self, tmp_path):
+        assert "installed version: unknown" in self._doctor_line(tmp_path)
+
+    def test_the_doctor_reports_it(self):
+        doctor = SCRIPT.read_text().split("run_doctor() {", 1)[1].split("\n}", 1)[0]
+        assert "check_installed_version" in doctor
