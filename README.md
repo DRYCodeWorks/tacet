@@ -242,9 +242,13 @@ The binary lives inside the app bundle and is not on your PATH; use
   breaks the rules is ignored and reported by `tacet vocab list`.
 - **Whisper reads a limited prompt**, about 223 tokens. tacet fills it with the
   newest terms first, up to `vocabulary.max_prompt_tokens` (default 150), and
-  `tacet vocab list` marks any term that didn't fit.
+  `tacet vocab list` marks any term that didn't fit. When an `add` or `fix`
+  pushes a term out, the command names it, and `./install-server.sh --doctor`
+  warns once the prompt is three-quarters full. Make room by removing words
+  whisper already spells right.
 - **Upgrading:** an existing `whisper.prompt` is moved into the vocabulary file
-  the first time the server starts, and ignored after that.
+  the first time the server starts, and ignored after that. The server's log
+  says how much of the budget the moved terms use, which can be most of it.
 
 Design: [`docs/superpowers/specs/2026-11-06-vocabulary-design.md`](docs/superpowers/specs/2026-11-06-vocabulary-design.md).
 

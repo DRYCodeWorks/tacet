@@ -339,6 +339,40 @@ public struct Vocabulary: Equatable {
         return Prompt(text: text, included: chosen, estimatedTokens: Self.estimateTokens(text))
     }
 
+    /// From this share of the token cap on, the prompt counts as nearly full
+    /// (DRY-2065): at the default cap that leaves room for about six short
+    /// terms. `install-server.sh --doctor` warns at the same share.
+    public static let nearlyFullShare = 0.75
+
+    /// How full the prompt is, as one line for the server's log (DRY-2065).
+    /// A migrated whisper.prompt can use most of the budget by itself, and
+    /// past the cap new terms push older ones out without a word, so the line
+    /// says what to do once it is nearly full.
+    public func budgetSummary(preamble: String, maxTokens: Int) -> String {
+        let p = prompt(preamble: preamble, maxTokens: maxTokens)
+        let share = maxTokens > 0 ? Double(p.estimatedTokens) / Double(maxTokens) : 1
+        var line = "the prompt holds \(p.included.count) of \(promptTerms.count) terms, "
+            + "~\(p.estimatedTokens) of \(maxTokens) tokens (\(Int((share * 100).rounded()))%)"
+        if p.included.count < promptTerms.count || share >= Self.nearlyFullShare {
+            line += "; new terms push older ones out, so remove words whisper already spells "
+                + "right (tacet vocab remove)"
+        }
+        return line
+    }
+
+    /// The terms an edit pushed out of the prompt (DRY-2065): in `before`'s
+    /// prompt, not in `after`'s, and still in this vocabulary. A term the edit
+    /// removed doesn't count, because its loss was asked for. The sets are
+    /// compared rather than assuming the oldest term drops, because a `fix`
+    /// can lower a term's priority by making it a correction's target.
+    public func pushedOut(before: Prompt, after: Prompt) -> [String] {
+        let present = Set(promptTerms.map { $0.lowercased() })
+        let kept = Set(after.included.map { $0.lowercased() })
+        return before.included.filter {
+            present.contains($0.lowercased()) && !kept.contains($0.lowercased())
+        }
+    }
+
     static func render(preamble: String, terms: [String]) -> String {
         let lead = preamble.isEmpty ? "" : preamble + " "
         return lead + "Vocabulary: " + terms.joined(separator: ", ") + "."

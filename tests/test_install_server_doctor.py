@@ -11,6 +11,7 @@ real `launchctl list`.
 """
 
 import hashlib
+import json
 import re
 import subprocess
 import xml.etree.ElementTree as ET
@@ -408,3 +409,81 @@ class TestCheckVocabulary:
             tmp_path, f'[vocabulary]\npath = "{custom}"\n', None)
         assert status == 0, out
         assert f"{custom} is readable" in out
+
+
+def run_budget_check(home: Path, listing: str, path_prefix: str = "") -> tuple[int, str]:
+    """Run check_vocabulary_budget with `vocabulary_listing` replaced by `listing`.
+
+    `listing` is a bash function body; pass an empty string to keep the real one.
+    """
+    override = f"vocabulary_listing() {{ {listing}; }}" if listing else ""
+    program = f"""
+    source {SCRIPT}
+    {override}
+    check_vocabulary_budget
+    echo "failures=$DOCTOR_FAILURES"
+    """
+    r = subprocess.run(["bash", "-c", program], capture_output=True, text=True,
+                       env={"PATH": f"{path_prefix}/usr/bin:/bin", "HOME": str(home)})
+    return r.returncode, _ANSI.sub("", r.stdout + r.stderr)
+
+
+def budget_json(used: int, cap: int, *dropped: str) -> str:
+    """A /vocabulary answer with one fitting term plus the given dropped ones."""
+    terms = [{"text": "Fits", "in_prompt": True}]
+    terms += [{"text": t, "in_prompt": False} for t in dropped]
+    body = {"terms": terms, "corrections": [], "ignored": [],
+            "prompt": {"estimated_tokens": used, "max_tokens": cap}}
+    return "printf '%s' '" + json.dumps(body) + "'"
+
+
+class TestCheckVocabularyBudget:
+    """DRY-2065: say when the prompt is nearly full, and never fail the doctor for it."""
+
+    def test_a_roomy_prompt_is_reported_without_a_warning(self, tmp_path):
+        status, out = run_budget_check(tmp_path, budget_json(50, 150))
+        assert status == 0, out
+        assert "INFO" in out and "~50 of 150 tokens (33%)" in out
+        assert "WARN" not in out and "failures=0" in out
+
+    def test_a_nearly_full_prompt_warns_and_says_how_to_make_room(self, tmp_path):
+        status, out = run_budget_check(tmp_path, budget_json(115, 150))
+        assert status == 0, out
+        assert "WARN" in out and "nearly full" in out and "76%" in out
+        assert "tacet vocab remove" in out and "max_prompt_tokens" in out
+        assert "failures=0" in out
+
+    def test_terms_that_dont_fit_are_named(self, tmp_path):
+        status, out = run_budget_check(tmp_path, budget_json(148, 150, "Oldest", "Older One"))
+        assert status == 0, out
+        assert "2 vocabulary term(s) don't fit" in out and "Oldest, Older One" in out
+        assert "failures=0" in out
+
+    def test_a_server_that_doesnt_answer_is_not_a_failure(self, tmp_path):
+        status, out = run_budget_check(tmp_path, "return 1")
+        assert status == 0, out
+        assert "INFO" in out and "not checked" in out and "failures=0" in out
+
+    def test_the_key_never_reaches_curls_command_line(self, tmp_path):
+        key_dir = tmp_path / ".config" / "tacet"
+        key_dir.mkdir(parents=True)
+        (key_dir / "key").write_text("sekrit-key-value\n")
+        fake = tmp_path / "bin"
+        fake.mkdir()
+        # Records its arguments and the header file it was handed, then answers.
+        (fake / "curl").write_text(
+            '#!/bin/bash\n'
+            f'printf "%s\\n" "$@" > "{tmp_path}/argv"\n'
+            'for a in "$@"; do [[ "$a" == @* ]] && cat "${a#@}" > "' + str(tmp_path) + '/hdr"; done\n'
+            'printf \'{"terms":[],"prompt":{"estimated_tokens":1,"max_tokens":150}}\'\n')
+        (fake / "curl").chmod(0o755)
+        status, out = run_budget_check(tmp_path, "", path_prefix=f"{fake}:")
+        assert status == 0, out
+        assert "~1 of 150 tokens" in out
+        assert "sekrit" not in (tmp_path / "argv").read_text()
+        assert (tmp_path / "argv").read_text().rstrip().endswith("/vocabulary")
+        assert (tmp_path / "hdr").read_text().strip() == "X-Tacet-Key: sekrit-key-value"
+
+    def test_the_doctor_runs_the_budget_check(self):
+        doctor = SCRIPT.read_text().split("run_doctor() {", 1)[1].split("\n}", 1)[0]
+        assert "check_vocabulary_budget" in doctor

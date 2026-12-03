@@ -33,6 +33,9 @@ extension TacetServer {
         let ignored: [Ignored]
         let prompt: Budget
         var results: [EditResult]?
+        /// Terms this edit pushed out of the prompt (DRY-2065). Set on edits
+        /// only; a client older than this field ignores it.
+        var pushedOutOfPrompt: [String]?
     }
 
     static let maxEditsPerRequest = 1000
@@ -55,13 +58,21 @@ extension TacetServer {
             return jsonError(400, "send between 1 and \(Self.maxEditsPerRequest) entries")
         }
         do {
-            let (results, updated) = try vocabulary.update { v -> ([EditResult], Vocabulary) in
+            // Both prompts are computed inside `update`, on the same copy of the
+            // file, so a hand edit landing in between can't show up as a loss.
+            let (results, updated, pushedOut) = try vocabulary.update { v -> ([EditResult], Vocabulary, [String]) in
+                let before = v.prompt(preamble: config.vocabularyPreamble, maxTokens: config.maxPromptTokens)
                 let results = Self.apply(edit, to: &v, words: vocabulary.words)
-                return (results, v)
+                let after = v.prompt(preamble: config.vocabularyPreamble, maxTokens: config.maxPromptTokens)
+                return (results, v, v.pushedOut(before: before, after: after))
             }
             logger.info("vocabulary edited: \(results.map { "\($0.action) \($0.status)" }.joined(separator: ", "))")
+            if !pushedOut.isEmpty {
+                logger.info("vocabulary edit pushed out of the prompt: \(pushedOut.joined(separator: ", "))")
+            }
             var body = listing(updated)
             body.results = results
+            body.pushedOutOfPrompt = pushedOut
             return encode(body)
         } catch {
             logger.error("could not write \(vocabulary.url.path): \(error)")
@@ -101,7 +112,8 @@ extension TacetServer {
             corrections: v.corrections.map { .init(from: $0.from, to: $0.to) },
             ignored: v.ignored.map { .init(line: $0.line, reason: $0.reason) },
             prompt: .init(estimatedTokens: prompt.estimatedTokens, maxTokens: config.maxPromptTokens),
-            results: nil)
+            results: nil,
+            pushedOutOfPrompt: nil)
     }
 
     /// JSONEncoder, not the hand-rolled `jsonText`: an ignored line can hold

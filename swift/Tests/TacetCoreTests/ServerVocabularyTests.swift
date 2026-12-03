@@ -14,9 +14,11 @@ final class ServerVocabularyTests: XCTestCase {
         makeServer(legacyPrompt: "")
     }
 
-    private func makeServer(legacyPrompt: String, transcript: String = "hello world") {
+    private func makeServer(legacyPrompt: String, transcript: String = "hello world",
+                            maxPromptTokens: Int = 150) {
         whisper = StubWhisper(.success(transcript))
-        server = TacetServer(config: TacetConfig(), key: "testkey", whisper: whisper,
+        server = TacetServer(config: TacetConfig(maxPromptTokens: maxPromptTokens), key: "testkey",
+                             whisper: whisper,
                              vocabulary: VocabularyStore(url: fileURL, legacyPrompt: legacyPrompt,
                                                          words: VocabularyTests.english),
                              logger: Logger(label: "test"))
@@ -93,6 +95,15 @@ final class ServerVocabularyTests: XCTestCase {
         XCTAssertEqual(terms.first?["text"] as? String, "Tacet")
         XCTAssertEqual(terms.first?["in_prompt"] as? Bool, true)
         XCTAssertNotNil((body["prompt"] as? [String: Any])?["max_tokens"])
+    }
+
+    // DRY-2065: the CLI can only name what the server reports.
+    func testAnEditReportsTheTermsItPushedOutOfThePrompt() {
+        let cap = Vocabulary.estimateTokens("Technical dictation. Vocabulary: Oldest, Newest.")
+        makeServer(legacyPrompt: "", maxPromptTokens: cap)
+        XCTAssertEqual(json(edit("{\"add\":[\"Oldest\",\"Newest\"]}"))["pushed_out_of_prompt"] as? [String], [])
+        XCTAssertEqual(json(edit("{\"add\":[\"Extra\"]}"))["pushed_out_of_prompt"] as? [String], ["Oldest"])
+        XCTAssertNil(json(list())["pushed_out_of_prompt"], "a plain listing has no edit to report on")
     }
 
     func testFixReportsEachOutcome() {

@@ -84,6 +84,10 @@ public enum VocabCommand {
         for r in listing.results ?? [] {
             lines.append("\(r.status): \(r.entry)" + (r.reason.map { " (\($0))" } ?? ""))
         }
+        if let lost = listing.pushedOutOfPrompt, !lost.isEmpty {
+            lines.append("No longer in the prompt (over budget): \(lost.joined(separator: ", ")). "
+                + "Make room by removing words whisper already spells right: tacet vocab remove WORD")
+        }
         let inPrompt = listing.terms.filter(\.inPrompt).count
         lines.append("Vocabulary: \(listing.terms.count) terms, \(inPrompt) in the prompt "
             + "(~\(listing.prompt.estimatedTokens) of \(listing.prompt.maxTokens) tokens), "
@@ -115,6 +119,8 @@ struct VocabularyClient {
         let ignored: [Ignored]
         let prompt: Budget
         let results: [Result]?
+        /// Absent from servers that predate it (DRY-2065), so optional.
+        let pushedOutOfPrompt: [String]?
     }
 
     struct Failure: Error, CustomStringConvertible {

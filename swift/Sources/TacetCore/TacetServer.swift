@@ -167,14 +167,16 @@ public final class TacetServer {
     /// serving the legacy prompt, so biasing is never silently lost.
     func migrateVocabulary() {
         do {
-            if let note = try vocabulary.migrateIfNeeded(preamble: config.vocabularyPreamble) {
+            if let note = try vocabulary.migrateIfNeeded(preamble: config.vocabularyPreamble,
+                                                         maxTokens: config.maxPromptTokens) {
                 logger.info(note)
             }
         } catch {
             logger.error("could not write \(vocabulary.url.path): \(error)")
         }
         let v = vocabulary.current()
-        logger.info("vocabulary: \(v.terms.count) terms, \(v.ignored.count) ignored lines")
+        logger.info("vocabulary: \(v.terms.count) terms, \(v.ignored.count) ignored lines; "
+            + v.budgetSummary(preamble: config.vocabularyPreamble, maxTokens: config.maxPromptTokens))
     }
 
     // MARK: - Connection handling

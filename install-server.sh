@@ -98,6 +98,12 @@ err()  { printf '\033[1;31mERROR:\033[0m %s\n' "$*" >&2; }
 
 DOCTOR_FAILURES=0
 doctor_pass() { printf '  \033[1;32mPASS\033[0m  %s\n' "$1"; }
+# Neither counts as a failure: INFO is worth knowing, WARN needs attention soon.
+doctor_info() { printf '  \033[1;34mINFO\033[0m  %s\n' "$1"; }
+doctor_warn() {
+  printf '  \033[1;33mWARN\033[0m  %s\n' "$1"
+  printf '        fix: %s\n' "$2"
+}
 doctor_fail() {
   printf '  \033[1;31mFAIL\033[0m  %s\n' "$1"
   printf '        fix: %s\n' "$2"
@@ -221,6 +227,57 @@ check_vocabulary() {
   return 0
 }
 
+# The running server's own account of the vocabulary, as JSON. Asked of the
+# server rather than re-estimated here, so the doctor and `tacet vocab list`
+# can never disagree about the budget. The key reaches curl through a file
+# descriptor, never its command line, where `ps` would show it. Wrapped so
+# tests can substitute a fixture.
+vocabulary_listing() {
+  [[ -r "$KEY_FILE" ]] || return 1
+  curl -sf --max-time 5 \
+    -H @<(printf 'X-Tacet-Key: %s\n' "$(tr -d '[:space:]' < "$KEY_FILE")") \
+    "$(tacet_url)/vocabulary"
+}
+
+# One value out of a JSON document, by key path (`prompt.max_tokens`,
+# `terms.3.text`). plutil ships with macOS and reads JSON.
+json_value() { plutil -extract "$2" raw -o - - <<<"$1" 2>/dev/null; }
+
+# DRY-2065: a migrated whisper.prompt can use most of the budget by itself,
+# and past the cap new terms push older ones out of the prompt silently.
+# Warns from 75% of the cap, the share at which the server's log says the
+# same (Vocabulary.nearlyFullShare). Never a failure: dictation still works.
+check_vocabulary_budget() {
+  local json used cap count i share missing="" n_missing=0
+  if ! json="$(vocabulary_listing)" || [[ -z "$json" ]]; then
+    doctor_info "vocabulary budget not checked: the server did not answer /vocabulary"
+    return 0
+  fi
+  used="$(json_value "$json" prompt.estimated_tokens || true)"
+  cap="$(json_value "$json" prompt.max_tokens || true)"
+  count="$(json_value "$json" terms || echo 0)"
+  if [[ ! "$used" =~ ^[0-9]+$ || ! "$cap" =~ ^[1-9][0-9]*$ || ! "$count" =~ ^[0-9]+$ ]]; then
+    doctor_info "vocabulary budget not checked: unexpected answer from /vocabulary"
+    return 0
+  fi
+  for ((i = 0; i < count; i++)); do
+    if [[ "$(json_value "$json" "terms.$i.in_prompt")" == "false" ]]; then
+      missing+="${missing:+, }$(json_value "$json" "terms.$i.text")"
+      n_missing=$((n_missing + 1))
+    fi
+  done
+  share=$((used * 100 / cap))
+  local room="remove words whisper already spells right ('tacet vocab remove WORD'), or raise [vocabulary] max_prompt_tokens in ${CONFIG_FILE} (whisper reads about 223)"
+  if ((n_missing > 0)); then
+    doctor_warn "${n_missing} vocabulary term(s) don't fit in the prompt (~${used} of ${cap} tokens): ${missing}" "$room"
+  elif ((share >= 75)); then
+    doctor_warn "the vocabulary prompt is nearly full (~${used} of ${cap} tokens, ${share}%): new terms will push older ones out" "$room"
+  else
+    doctor_info "the vocabulary prompt uses ~${used} of ${cap} tokens (${share}%)"
+  fi
+  return 0
+}
+
 # Wrapped in a function so tests can substitute a fixture listing without a
 # real launchctl. See tests/test_install_server_doctor.py.
 service_listing() { launchctl list; }
@@ -297,6 +354,7 @@ run_doctor() {
   check_vocabulary || true
   check_services_loaded || true
   check_health     || true
+  check_vocabulary_budget
   echo
   if (( DOCTOR_FAILURES > 0 )); then
     err "${DOCTOR_FAILURES} check(s) failed."

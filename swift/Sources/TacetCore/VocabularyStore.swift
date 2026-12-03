@@ -38,14 +38,16 @@ public final class VocabularyStore {
     }
 
     /// Write the legacy prompt's terms to a new file, once. Returns a log line
-    /// describing what happened, or nil when there was nothing to migrate.
-    public func migrateIfNeeded(preamble: String) throws -> String? {
+    /// describing what happened, including how much of the prompt budget the
+    /// migrated terms use, or nil when there was nothing to migrate.
+    public func migrateIfNeeded(preamble: String, maxTokens: Int) throws -> String? {
         lock.lock(); defer { lock.unlock() }
         guard !FileManager.default.fileExists(atPath: url.path),
               !legacyPrompt.trimmingCharacters(in: .whitespaces).isEmpty else { return nil }
         let vocabulary = Vocabulary.migrated(fromPrompt: legacyPrompt)
         try saveLocked(vocabulary)
-        var note = "migrated \(vocabulary.terms.count) terms from whisper.prompt to \(url.path)"
+        var note = "migrated \(vocabulary.terms.count) terms from whisper.prompt to \(url.path); "
+            + vocabulary.budgetSummary(preamble: preamble, maxTokens: maxTokens)
         if let lead = legacyPreamble, lead != preamble {
             note += "; its preamble \"\(lead)\" differs from [vocabulary] preamble \"\(preamble)\", "
                 + "set that to keep it"

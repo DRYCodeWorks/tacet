@@ -71,11 +71,61 @@ final class VocabularyTests: XCTestCase {
             .appendingPathComponent(UUID().uuidString).appendingPathComponent("vocabulary.txt")
         let store = VocabularyStore(url: url, legacyPrompt: Self.legacyPrompt)
         XCTAssertEqual(store.current().terms.count, 28, "no file yet: the legacy prompt still biases")
-        XCTAssertNotNil(try store.migrateIfNeeded(preamble: "Technical dictation."))
-        XCTAssertNil(try store.migrateIfNeeded(preamble: "Technical dictation."), "migrates once")
+        XCTAssertNotNil(try store.migrateIfNeeded(preamble: "Technical dictation.", maxTokens: 150))
+        XCTAssertNil(try store.migrateIfNeeded(preamble: "Technical dictation.", maxTokens: 150),
+                     "migrates once")
         XCTAssertEqual(store.current().terms.count, 28)
         _ = try store.update { $0.add("Tacet") }
         XCTAssertEqual(Vocabulary.parse(try String(contentsOf: url, encoding: .utf8)).terms.last, "Tacet")
+    }
+
+    // DRY-2065: a migrated prompt can use most of the budget by itself.
+    func testMigrationReportsHowMuchOfTheBudgetItUses() throws {
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString).appendingPathComponent("vocabulary.txt")
+        let store = VocabularyStore(url: url, legacyPrompt: Self.legacyPrompt)
+        let note = try XCTUnwrap(try store.migrateIfNeeded(preamble: "Technical dictation.", maxTokens: 150))
+        XCTAssertTrue(note.contains("migrated 28 terms"), note)
+        XCTAssertTrue(note.contains("the prompt holds 28 of 28 terms, ~102 of 150 tokens (68%)"), note)
+        XCTAssertFalse(note.contains("tacet vocab remove"), "68% is not nearly full: \(note)")
+    }
+
+    func testANearlyFullPromptSaysHowToMakeRoom() {
+        let v = Vocabulary.migrated(fromPrompt: Self.legacyPrompt)
+        let line = v.budgetSummary(preamble: "Technical dictation.", maxTokens: 100)
+        XCTAssertTrue(line.hasPrefix("the prompt holds 27 of 28 terms, ~98 of 100 tokens (98%)"), line)
+        XCTAssertTrue(line.contains("tacet vocab remove"), line)
+    }
+
+    func testAnEditNamesTheTermsItPushesOut() {
+        var v = Vocabulary.parse("Oldest\nMiddle\nNewest\n")
+        let cap = Vocabulary.estimateTokens("Vocabulary: Oldest, Middle, Newest.")
+        let before = v.prompt(preamble: "", maxTokens: cap)
+        XCTAssertEqual(v.add("Extra"), .added)
+        let after = v.prompt(preamble: "", maxTokens: cap)
+        XCTAssertEqual(v.pushedOut(before: before, after: after), ["Oldest"])
+        XCTAssertTrue(v.remove("Middle"))
+        XCTAssertEqual(v.pushedOut(before: after, after: v.prompt(preamble: "", maxTokens: cap)), [],
+                       "a removed term was not pushed out, and nothing else left")
+    }
+
+    func testTheCLINamesTermsPushedOutAndToleratesOlderServers() throws {
+        let decoder = JSONDecoder()
+        decoder.keyDecodingStrategy = .convertFromSnakeCase
+        let base = """
+            "terms":[{"text":"Extra","in_prompt":true}],"corrections":[],"ignored":[],
+            "prompt":{"estimated_tokens":14,"max_tokens":14}
+            """
+        let edited = try decoder.decode(VocabularyClient.Listing.self, from: Data("""
+            {\(base),"results":[{"action":"add","entry":"Extra","status":"added"}],
+             "pushed_out_of_prompt":["Oldest"]}
+            """.utf8))
+        let text = VocabCommand.render(edited, action: .add(["Extra"]))
+        XCTAssertTrue(text.contains("No longer in the prompt (over budget): Oldest."), text)
+        XCTAssertTrue(text.contains("tacet vocab remove"), text)
+        let old = try decoder.decode(VocabularyClient.Listing.self, from: Data("{\(base)}".utf8))
+        XCTAssertNil(old.pushedOutOfPrompt)
+        XCTAssertFalse(VocabCommand.render(old, action: .list).contains("No longer in the prompt"))
     }
 
     func testStorePicksUpHandEdits() throws {
